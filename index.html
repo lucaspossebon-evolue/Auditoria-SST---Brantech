@@ -1726,6 +1726,16 @@ async function gerarPdfApp(opts){
     var node=document.getElementById(nodeId);
     if(!node){ document.body.classList.remove('pdf-export'); if(_wasHidden&&_n0) _n0.style.display='none'; showPdfLoading(false); return; }
     var canvas=await window.html2canvas(node,{scale:2,useCORS:true,backgroundColor:'#ffffff',logging:false,scrollX:0,scrollY:-window.scrollY,windowWidth:760});
+    // Zonas que NÃO podem ser cortadas no fim da página: título de bloco + seu 1º item
+    // (evita o título "órfão" no fim de uma página, separado do conteúdo). Frações da altura do nó.
+    var keepZones=[]; try{
+      var _nodeTop=node.getBoundingClientRect().top; var _H=node.scrollHeight||1;
+      node.querySelectorAll('.nc-block-title').forEach(function(hd){
+        var rt=hd.getBoundingClientRect(); var top=rt.top-_nodeTop;
+        var fi=hd.nextElementSibling; var bot=fi?(fi.getBoundingClientRect().bottom-_nodeTop):(rt.bottom-_nodeTop);
+        keepZones.push({t: top/_H, b: bot/_H});
+      });
+    }catch(e){}
     document.body.classList.remove('pdf-export'); if(_wasHidden) node.style.display='none';
     var jsPDF=window.jspdf.jsPDF; var pdf=new jsPDF({unit:'mm',format:'a4',compress:true});
     var pw=210, ph=297, mg=10, imgW=pw-mg*2;
@@ -1749,7 +1759,15 @@ async function gerarPdfApp(opts){
     while(y<canvas.height && page<120){
       var remaining=canvas.height-y, sliceH;
       if(remaining<=pageHpx){ sliceH=remaining; }
-      else { var cut=whiteBreak(y+pageHpx, y+Math.floor(pageHpx*0.45)); sliceH=cut-y; if(sliceH<pageHpx*0.4) sliceH=pageHpx; }
+      else {
+        var cut=whiteBreak(y+pageHpx, y+Math.floor(pageHpx*0.45));
+        // Se o corte cairia dentro de um título de bloco + 1º item, sobe para antes do título
+        for(var zi=0; zi<keepZones.length; zi++){
+          var zt=keepZones[zi].t*canvas.height, zb=keepZones[zi].b*canvas.height;
+          if(cut>zt && cut<zb && zt>y+pageHpx*0.15){ cut=Math.floor(zt); break; }
+        }
+        sliceH=cut-y; if(sliceH<pageHpx*0.4) sliceH=pageHpx;
+      }
       var c2=document.createElement('canvas'); c2.width=canvas.width; c2.height=sliceH;
       var ctx=c2.getContext('2d'); ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,c2.width,sliceH);
       ctx.drawImage(canvas,0,y,canvas.width,sliceH,0,0,canvas.width,sliceH);
