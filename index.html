@@ -2278,6 +2278,11 @@ async function gerarPdfApp(opts){
         var fi=hd.nextElementSibling; var bot=fi?(fi.getBoundingClientRect().bottom-_nodeTop):(rt.bottom-_nodeTop);
         keepZones.push({t: top/_H, b: bot/_H});
       });
+      // Fotos (evidências) não podem ser cortadas por quebra de página: protege cada imagem.
+      node.querySelectorAll('.ev-imgs img, img.ev-img, .nc-ev img').forEach(function(im){
+        var rt=im.getBoundingClientRect(); if(rt.height<=1) return;
+        keepZones.push({t:(rt.top-_nodeTop)/_H, b:(rt.bottom-_nodeTop)/_H});
+      });
     }catch(e){}
     document.body.classList.remove('pdf-export'); if(_wasHidden) node.style.display='none';
     var jsPDF=window.jspdf.jsPDF; var pdf=new jsPDF({unit:'mm',format:'a4',compress:true});
@@ -2304,12 +2309,18 @@ async function gerarPdfApp(opts){
       if(remaining<=pageHpx){ sliceH=remaining; }
       else {
         var cut=whiteBreak(y+pageHpx, y+Math.floor(pageHpx*0.45));
-        // Se o corte cairia dentro de um título de bloco + 1º item, sobe para antes do título
-        for(var zi=0; zi<keepZones.length; zi++){
-          var zt=keepZones[zi].t*canvas.height, zb=keepZones[zi].b*canvas.height;
-          if(cut>zt && cut<zb && zt>y+pageHpx*0.15){ cut=Math.floor(zt); break; }
+        // Se o corte cairia dentro de uma zona protegida (foto, ou título de bloco + 1º item),
+        // sobe para antes dela. Repete até cair num espaço livre (trata fotos sobrepostas na
+        // mesma linha, com alturas diferentes), sem nunca cortar uma foto ao meio.
+        var _zoneAdj=false, _moved=true, _guard=0;
+        while(_moved && _guard++<80){
+          _moved=false;
+          for(var zi=0; zi<keepZones.length; zi++){
+            var zt=keepZones[zi].t*canvas.height, zb=keepZones[zi].b*canvas.height;
+            if(cut>zt && cut<zb && zt>y+pageHpx*0.12){ cut=Math.floor(zt); _moved=true; _zoneAdj=true; }
+          }
         }
-        sliceH=cut-y; if(sliceH<pageHpx*0.4) sliceH=pageHpx;
+        sliceH=cut-y; if(!_zoneAdj && sliceH<pageHpx*0.4) sliceH=pageHpx;
       }
       var c2=document.createElement('canvas'); c2.width=canvas.width; c2.height=sliceH;
       var ctx=c2.getContext('2d'); ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,c2.width,sliceH);
@@ -2783,7 +2794,7 @@ function setCompany(k,v){ state.company[k]=v; save(); renderTopIndex(); }
    NAV
    ============================================================ */
 /* Versão do app — ATUALIZE aqui a cada publicação (deve casar com o número do service worker em sw.js). */
-const APP_VERSION = 'v96 · 14/12/2026';
+const APP_VERSION = 'v97 · 14/12/2026';
 const NAV=[
   ['empresa','Empresa','M3 21h18 M5 21V7l7-4 7 4v14 M9 9h.01 M15 9h.01 M9 13h.01 M15 13h.01 M9 17h.01 M15 17h.01'],
   ['auditoria','Auditoria','M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'],
