@@ -2527,10 +2527,7 @@ function renderPlano(){ if(noAud()){ var _e=document.getElementById('plan-list')
     return;
   }
   const pcls={'Alta':'alta','Média':'media','Baixa':'baixa'};
-  // Mapa: nº do item no RELATÓRIO (mesma ordem/numeração do relatório) — só para referência na tela
-  const _det=ITEMS.filter(x=>answers[x.n]==='C'||answers[x.n]==='PC'||answers[x.n]==='NC');
-  const repMap={}; let _rs=0;
-  (MODELS[state.model].blocks||[]).forEach((bn,bi)=>{ _det.filter(x=>x.b===bi).forEach(x=>{ _rs++; repMap[x.n]=_rs; }); });
+  // Referência interna: nº FIXO da pergunta na auditoria (mesmo número exibido no relatório) — não é usado para o cliente
   let h='';
   ncs.forEach((it,idx)=>{
     const pl=plan[it.n]||{};
@@ -2540,7 +2537,7 @@ function renderPlano(){ if(noAud()){ var _e=document.getElementById('plan-list')
     const grupo=(MODELS[state.model].blocks[it.b]||'').replace(/^\d+\.\s*/,'');
     const rec=(pl.rec!=null?pl.rec:(it.acao||''));
     const prioTag = (hasPri && !isPC)?`<span class="pl-badge ${pcls[it.pri]}">${it.pri}</span>`:'';
-    const repN = repMap[it.n];
+    const repN = it.n;
     const _ob=(obs[it.n]||'').trim();
     const _at=attachChipsRO(it.n);
     const ctxInner = `${_ob?`<div class="dtl-ctx"><span class="dtl-k">Constatação e Evidência (auditoria)</span><div>${_ob.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div></div>`:''}${_at?`<div class="dtl-ctx"><span class="dtl-k">Anexos da auditoria</span>${_at}</div>`:''}`;
@@ -2669,12 +2666,10 @@ async function renderReport(){ if(noAud()){ var _e=document.getElementById('repo
   if(detItems.length===0){ ncHtml=`<p><em>Nenhum item avaliado até o momento — ou a auditoria de campo ainda não foi concluída. Ao marcar os itens do checklist (Conforme, Parcialmente Conforme ou Não Conforme), esta seção é preenchida automaticamente.</em></p>`; }
   else {
     const stMap={C:{lab:'Conforme',b:'b-c',s:'st-c'},PC:{lab:'Parcialmente conforme',b:'b-pc',s:'st-pc'},NC:{lab:'Não conforme',b:'b-nc',s:'st-nc'}};
-    let seq=0;
     BLOCKS.forEach((bn,i)=>{
       const inBlock=detItems.filter(it=>it.b===i); if(!inBlock.length) return;
       ncHtml+=`<div class="nc-block-title">${bn}</div>`;
       inBlock.forEach(it=>{
-        seq++;
         const ans=answers[it.n]; const st=stMap[ans];
         let rows='';
         rows+=`<div class="row"><span class="lab">Pergunta Auditada:</span> ${it.req}</div>`;
@@ -2688,7 +2683,7 @@ async function renderReport(){ if(noAud()){ var _e=document.getElementById('repo
           });
         }
         const _ob=(obs[it.n]||'').trim(); if(_ob) rows+=`<div class="row row-obs"><span class="lab">Constatação e Evidência:</span> ${_ob.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`;
-        ncHtml+=`<div class="nc ${st.s}"><div class="nc-h"><span class="nc-id">Item ${seq}</span><span class="pbadge ${st.b}">${st.lab}</span></div><dl>${rows}</dl>${isCipa(it)?cipaTableFor(state.company):''}${(isCipa(it)||isSesmt(it))?sesmtTableFor(state.company):''}${evBlock(it.n)}</div>`;
+        ncHtml+=`<div class="nc ${st.s}"><div class="nc-h"><span class="nc-id">Item ${it.n}</span><span class="pbadge ${st.b}">${st.lab}</span></div><dl>${rows}</dl>${isCipa(it)?cipaTableFor(state.company):''}${(isCipa(it)||isSesmt(it))?sesmtTableFor(state.company):''}${evBlock(it.n)}</div>`;
       });
     });
   }
@@ -2805,7 +2800,7 @@ function setCompany(k,v){ state.company[k]=v; save(); renderTopIndex(); }
    NAV
    ============================================================ */
 /* Versão do app — ATUALIZE aqui a cada publicação (deve casar com o número do service worker em sw.js). */
-const APP_VERSION = 'v99 · 15/12/2026';
+const APP_VERSION = 'v100 · 15/12/2026';
 const NAV=[
   ['empresa','Empresa','M3 21h18 M5 21V7l7-4 7 4v14 M9 9h.01 M15 9h.01 M9 13h.01 M15 13h.01 M9 17h.01 M15 17h.01'],
   ['auditoria','Auditoria','M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'],
@@ -2857,8 +2852,30 @@ function renderModelSelector(){
       <span class="mo-meta">${m.items.length} itens · ${m.blocks.length} blocos temáticos</span>
     </button>`).join('');
 }
+/* Trava do modelo: diz se a auditoria atual já foi iniciada (tem qualquer dado preenchido) no modelo informado */
+function modelAnswered(modelId){
+  var d = state.models && state.models[modelId];
+  if(!d) return false;
+  if(d.answers && Object.keys(d.answers).length>0) return true;
+  if(d.plan && Object.keys(d.plan).length>0) return true;
+  if(d.obs && Object.keys(d.obs).some(function(k){ return (d.obs[k]||'').trim(); })) return true;
+  if(d.attach && Object.keys(d.attach).some(function(k){ return (d.attach[k]||[]).length>0; })) return true;
+  if(d.paradigmas && d.paradigmas.length>0) return true;
+  return false;
+}
 function switchModel(id){
   if(!MODELS[id] || id===state.model) return;
+  /* Trava de segurança: se a auditoria já está sendo preenchida neste modelo,
+     exige confirmação antes de trocar — evita mudar o modelo por engano.
+     Auditoria nova (sem dados) troca livremente. */
+  if(modelAnswered(state.model)){
+    var msg='ATENÇÃO — esta auditoria já está sendo preenchida no modelo:\n'
+      +'“'+MODELS[state.model].name+'”.\n\n'
+      +'Trocar para “'+MODELS[id].name+'” vai exibir outro checklist (perguntas, blocos e numeração diferentes) e as respostas atuais deixam de aparecer na tela.\n\n'
+      +'Para auditar o mesmo cliente em outro modelo, o correto é criar uma NOVA auditoria — não trocar o modelo desta.\n\n'
+      +'Confirma mesmo assim a troca de modelo desta auditoria?';
+    if(!confirm(msg)){ renderModelSelector(); return; }
+  }
   clearThumbs();
   state.model=id; applyModel(); filterBlock='all'; save();
   refreshAll(); renderModelSelector(); renderIdent(); hydrateThumbs();
