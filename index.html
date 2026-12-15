@@ -1897,6 +1897,18 @@ const Store = (()=>{
 function newId(){ return 'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
 function blankCompany(){ return {razao:'',cnpj:'',endereco:'',atividade:'',grau:'',empregados:'',data:'',auditor:'',cargo:'',representante:''}; }
 function blankAudit(){ return { id:newId(), createdAt:Date.now(), updatedAt:Date.now(), finalized:false, name:'', model:ACTIVE_MODELS[0], company:blankCompany(), models:{ moveleira:modelData('moveleira',false), geral:modelData('geral',false), geral_rev:modelData('geral_rev',false), nr22:modelData('nr22',false), confeccao:modelData('confeccao',false) } }; }
+function migrateNr22(d){
+  try{
+    if(!d || d._sv===98) return;
+    var keys=['answers','plan','attach','obs'], maxK=0;
+    keys.forEach(function(key){ var o=d[key]; if(!o) return; Object.keys(o).forEach(function(kk){ var n=parseInt(kk,10); if(!isNaN(n)&&n>maxK)maxK=n; }); });
+    if(maxK>=65){
+      /* v96/v97 (65 itens) -> v98 (64 itens): exclui antigo item 9; desloca 10..65 -> 9..64 */
+      keys.forEach(function(key){ var src=d[key]||{}, dst={}; Object.keys(src).forEach(function(kk){ var n=parseInt(kk,10); if(isNaN(n)){ dst[kk]=src[kk]; return; } if(n<9){ dst[n]=src[kk]; } else if(n===9){ /* item excluído */ } else if(n<=65){ dst[n-1]=src[kk]; } else { dst[n]=src[kk]; } }); d[key]=dst; });
+      d._sv=98; d._migradoV98=true;
+    } else if(maxK===0){ d._sv=98; }
+  }catch(e){}
+}
 function A(){ return state.audits[state.currentId]; }
 let state;
 {
@@ -1906,7 +1918,7 @@ let state;
   else if(raw && (raw.answers||raw.company)){ const a=blankAudit(); a.company=raw.company||blankCompany(); if(raw.answers) a.models.moveleira.answers=raw.answers; if(raw.plan) a.models.moveleira.plan=raw.plan; state={ currentId:a.id, audits:{} }; state.audits[a.id]=a; }
   else { state={ currentId:null, audits:{} }; }
 }
-Object.keys(state.audits).forEach(function(k){ var a=state.audits[k]; if(!a.id)a.id=k; if(!a.models)a.models={}; if(!a.models.moveleira)a.models.moveleira=modelData('moveleira',false); if(!a.models.geral)a.models.geral=modelData('geral',false); if(!a.models.geral_rev)a.models.geral_rev=modelData('geral_rev',false); if(!a.models.nr22)a.models.nr22=modelData('nr22',false); if(!a.models.confeccao)a.models.confeccao=modelData('confeccao',false); if(ACTIVE_MODELS.indexOf(a.model)<0)a.model=ACTIVE_MODELS[0]; if(!a.company)a.company=blankCompany(); if(a.finalized===undefined)a.finalized=false; if(a.createdAt===undefined)a.createdAt=Date.now(); if(a.updatedAt===undefined)a.updatedAt=a.createdAt; });
+Object.keys(state.audits).forEach(function(k){ var a=state.audits[k]; if(!a.id)a.id=k; if(!a.models)a.models={}; if(!a.models.moveleira)a.models.moveleira=modelData('moveleira',false); if(!a.models.geral)a.models.geral=modelData('geral',false); if(!a.models.geral_rev)a.models.geral_rev=modelData('geral_rev',false); if(!a.models.nr22)a.models.nr22=modelData('nr22',false); migrateNr22(a.models.nr22); if(!a.models.confeccao)a.models.confeccao=modelData('confeccao',false); if(ACTIVE_MODELS.indexOf(a.model)<0)a.model=ACTIVE_MODELS[0]; if(!a.company)a.company=blankCompany(); if(a.finalized===undefined)a.finalized=false; if(a.createdAt===undefined)a.createdAt=Date.now(); if(a.updatedAt===undefined)a.updatedAt=a.createdAt; });
 if(!state.audits[state.currentId]){ var _ks=Object.keys(state.audits); state.currentId=_ks.length?_ks[0]:null; }
 function cur(){ return state.models[state.model]; }
 function applyModel(){ const m=MODELS[state.model]; BLOCKS=m.blocks; ITEMS=m.items; const d=cur(); if(!d.obs)d.obs={}; if(!d.paradigmas)d.paradigmas=[]; answers=d.answers; plan=d.plan; attach=d.attach; obs=d.obs; paradigmas=d.paradigmas; }
@@ -2793,7 +2805,7 @@ function setCompany(k,v){ state.company[k]=v; save(); renderTopIndex(); }
    NAV
    ============================================================ */
 /* Versão do app — ATUALIZE aqui a cada publicação (deve casar com o número do service worker em sw.js). */
-const APP_VERSION = 'v98 · 15/12/2026';
+const APP_VERSION = 'v99 · 15/12/2026';
 const NAV=[
   ['empresa','Empresa','M3 21h18 M5 21V7l7-4 7 4v14 M9 9h.01 M15 9h.01 M9 13h.01 M15 13h.01 M9 17h.01 M15 17h.01'],
   ['auditoria','Auditoria','M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'],
